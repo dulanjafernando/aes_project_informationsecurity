@@ -1,0 +1,389 @@
+"""
+AES-128 Implementation with Custom MixColumns Support
+Supports both standard and key-derived MixColumn matrices
+"""
+
+# AES S-box
+S_BOX = [
+    0x63, 0x7c, 0x77, 0x7b, 0xf2, 0x6b, 0x6f, 0xc5, 0x30, 0x01, 0x67, 0x2b, 0xfe, 0xd7, 0xab, 0x76,
+    0xca, 0x82, 0xc9, 0x7d, 0xfa, 0x59, 0x47, 0xf0, 0xad, 0xd4, 0xa2, 0xaf, 0x9c, 0xa4, 0x72, 0xc0,
+    0xb7, 0xfd, 0x93, 0x26, 0x36, 0x3f, 0xf7, 0xcc, 0x34, 0xa5, 0xe5, 0xf1, 0x71, 0xd8, 0x31, 0x15,
+    0x04, 0xc7, 0x23, 0xc3, 0x18, 0x96, 0x05, 0x9a, 0x07, 0x12, 0x80, 0xe2, 0xeb, 0x27, 0xb2, 0x75,
+    0x09, 0x83, 0x2c, 0x1a, 0x1b, 0x6e, 0x5a, 0xa0, 0x52, 0x3b, 0xd6, 0xb3, 0x29, 0xe3, 0x2f, 0x84,
+    0x53, 0xd1, 0x00, 0xed, 0x20, 0xfc, 0xb1, 0x5b, 0x6a, 0xcb, 0xbe, 0x39, 0x4a, 0x4c, 0x58, 0xcf,
+    0xd0, 0xef, 0xaa, 0xfb, 0x43, 0x4d, 0x33, 0x85, 0x45, 0xf9, 0x02, 0x7f, 0x50, 0x3c, 0x9f, 0xa8,
+    0x51, 0xa3, 0x40, 0x8f, 0x92, 0x9d, 0x38, 0xf5, 0xbc, 0xb6, 0xda, 0x21, 0x10, 0xff, 0xf3, 0xd2,
+    0xcd, 0x0c, 0x13, 0xec, 0x5f, 0x97, 0x44, 0x17, 0xc4, 0xa7, 0x7e, 0x3d, 0x64, 0x5d, 0x19, 0x73,
+    0x60, 0x81, 0x4f, 0xdc, 0x22, 0x2a, 0x90, 0x88, 0x46, 0xee, 0xb8, 0x14, 0xde, 0x5e, 0x0b, 0xdb,
+    0xe0, 0x32, 0x3a, 0x0a, 0x49, 0x06, 0x24, 0x5c, 0xc2, 0xd3, 0xac, 0x62, 0x91, 0x95, 0xe4, 0x79,
+    0xe7, 0xc8, 0x37, 0x6d, 0x8d, 0xd5, 0x4e, 0xa9, 0x6c, 0x56, 0xf4, 0xea, 0x65, 0x7a, 0xae, 0x08,
+    0xba, 0x78, 0x25, 0x2e, 0x1c, 0xa6, 0xb4, 0xc6, 0xe8, 0xdd, 0x74, 0x1f, 0x4b, 0xbd, 0x8b, 0x8a,
+    0x70, 0x3e, 0xb5, 0x66, 0x48, 0x03, 0xf6, 0x0e, 0x61, 0x35, 0x57, 0xb9, 0x86, 0xc1, 0x1d, 0x9e,
+    0xe1, 0xf8, 0x98, 0x11, 0x69, 0xd9, 0x8e, 0x94, 0x9b, 0x1e, 0x87, 0xe9, 0xce, 0x55, 0x28, 0xdf,
+    0x8c, 0xa1, 0x89, 0x0d, 0xbf, 0xe6, 0x42, 0x68, 0x41, 0x99, 0x2d, 0x0f, 0xb0, 0x54, 0xbb, 0x16,
+]
+
+# Inverse S-box
+INV_S_BOX = [
+    0x52, 0x09, 0x6a, 0xd5, 0x30, 0x36, 0xa5, 0x38, 0xbf, 0x40, 0xa3, 0x9e, 0x81, 0xf3, 0xd7, 0xfb,
+    0x7c, 0xe3, 0x39, 0x82, 0x9b, 0x2f, 0xff, 0x87, 0x34, 0x8e, 0x43, 0x44, 0xc4, 0xde, 0xe9, 0xcb,
+    0x54, 0x7b, 0x94, 0x32, 0xa6, 0xc2, 0x23, 0x3d, 0xee, 0x4c, 0x95, 0x0b, 0x42, 0xfa, 0xc3, 0x4e,
+    0x08, 0x2e, 0xa1, 0x66, 0x28, 0xd9, 0x24, 0xb2, 0x76, 0x5b, 0xa2, 0x49, 0x6d, 0x8b, 0xd1, 0x25,
+    0x72, 0xf8, 0xf6, 0x64, 0x86, 0x68, 0x98, 0x16, 0xd4, 0xa4, 0x5c, 0xcc, 0x5d, 0x65, 0xb6, 0x92,
+    0x6c, 0x70, 0x48, 0x50, 0xfd, 0xed, 0xb9, 0xda, 0x5e, 0x15, 0x46, 0x57, 0xa7, 0x8d, 0x9d, 0x84,
+    0x90, 0xd8, 0xab, 0x00, 0x8c, 0xbc, 0xd3, 0x0a, 0xf7, 0xe4, 0x58, 0x05, 0xb8, 0xb3, 0x45, 0x06,
+    0xd0, 0x2c, 0x1e, 0x8f, 0xca, 0x3f, 0x0f, 0x02, 0xc1, 0xaf, 0xbd, 0x03, 0x01, 0x13, 0x8a, 0x6b,
+    0x3a, 0x91, 0x11, 0x41, 0x4f, 0x67, 0xdc, 0xea, 0x97, 0xf2, 0xcf, 0xce, 0xf0, 0xb4, 0xe6, 0x73,
+    0x96, 0xac, 0x74, 0x22, 0xe7, 0xad, 0x35, 0x85, 0xe2, 0xf9, 0x37, 0xe8, 0x1c, 0x75, 0xdf, 0x6e,
+    0x47, 0xf1, 0x1a, 0x71, 0x1d, 0x29, 0xc5, 0x89, 0x6f, 0xb7, 0x62, 0x0e, 0xaa, 0x18, 0xbe, 0x1b,
+    0xfc, 0x56, 0x3e, 0x4b, 0xc6, 0xd2, 0x79, 0x20, 0x9a, 0xdb, 0xc0, 0xfe, 0x78, 0xcd, 0x5a, 0xf4,
+    0x1f, 0xdd, 0xa8, 0x33, 0x88, 0x07, 0xc7, 0x31, 0xb1, 0x12, 0x10, 0x59, 0x27, 0x80, 0xec, 0x5f,
+    0x60, 0x51, 0x7f, 0xa9, 0x19, 0xb5, 0x4a, 0x0d, 0x2d, 0xe5, 0x7a, 0x9f, 0x93, 0xc9, 0x9c, 0xef,
+    0xa0, 0xe0, 0x3b, 0x4d, 0xae, 0x2a, 0xf5, 0xb0, 0xc8, 0xeb, 0xbb, 0x3c, 0x83, 0x53, 0x99, 0x61,
+    0x17, 0x2b, 0x04, 0x7e, 0xba, 0x77, 0xd6, 0x26, 0xe1, 0x69, 0x14, 0x63, 0x55, 0x21, 0x0c, 0x7d,
+]
+
+# Standard MixColumns matrix
+STANDARD_MIX_MATRIX = [[0x02, 0x03, 0x01, 0x01],
+                       [0x01, 0x02, 0x03, 0x01],
+                       [0x01, 0x01, 0x02, 0x03],
+                       [0x03, 0x01, 0x01, 0x02]]
+
+RCON = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36]
+
+def gmul(a, b):
+    """Galois field multiplication"""
+    p = 0
+    for _ in range(8):
+        if b & 1:
+            p ^= a
+        hi_bit = a & 0x80
+        a = (a << 1) & 0xff
+        if hi_bit:
+            a ^= 0x1b
+        b >>= 1
+    return p
+
+def gf256_pow(a, exponent):
+    """Exponentiate in GF(256)"""
+    result = 1
+    base = a
+    while exponent > 0:
+        if exponent & 1:
+            result = gmul(result, base)
+        base = gmul(base, base)
+        exponent >>= 1
+    return result
+
+def gf256_inv(a):
+    """Multiplicative inverse in GF(256)"""
+    if a == 0:
+        raise ValueError("No inverse for zero")
+    return gf256_pow(a, 254)
+
+def matrix_inverse_gf256(matrix):
+    """Compute inverse of a 4x4 matrix in GF(256)"""
+    n = 4
+    A = [row[:] for row in matrix]
+    I = [[1 if i == j else 0 for j in range(n)] for i in range(n)]
+
+    for i in range(n):
+        if A[i][i] == 0:
+            swap_row = None
+            for j in range(i + 1, n):
+                if A[j][i] != 0:
+                    swap_row = j
+                    break
+            if swap_row is None:
+                raise ValueError("Matrix is not invertible")
+            A[i], A[swap_row] = A[swap_row], A[i]
+            I[i], I[swap_row] = I[swap_row], I[i]
+
+        pivot = A[i][i]
+        inv_pivot = gf256_inv(pivot)
+        for j in range(n):
+            A[i][j] = gmul(A[i][j], inv_pivot)
+            I[i][j] = gmul(I[i][j], inv_pivot)
+
+        for r in range(n):
+            if r != i and A[r][i] != 0:
+                factor = A[r][i]
+                for c in range(n):
+                    A[r][c] ^= gmul(factor, A[i][c])
+                    I[r][c] ^= gmul(factor, I[i][c])
+
+    return I
+
+def is_invertible_gf256(matrix):
+    """Return True if matrix is invertible in GF(256)"""
+    try:
+        matrix_inverse_gf256(matrix)
+        return True
+    except ValueError:
+        return False
+
+def matrix_determinant_gf256(matrix):
+    """Calculate determinant in GF(256) to check invertibility"""
+    # For a 4x4 matrix, this is computationally complex
+    # We'll use a simple heuristic: if all rows are different, likely invertible
+    try:
+        rows = [tuple(row) for row in matrix]
+        return len(set(rows)) == 4
+    except:
+        return False
+
+def key_expansion(key):
+    """Expand 128-bit key into round keys"""
+    w = []
+    for i in range(4):
+        word = int.from_bytes(key[4*i:4*i+4], 'big')
+        w.append(word)
+    
+    for i in range(4, 44):
+        temp = w[i-1]
+        if i % 4 == 0:
+            # RotWord
+            temp = ((temp << 8) | (temp >> 24)) & 0xffffffff
+            # SubWord
+            temp = (S_BOX[(temp >> 24) & 0xff] << 24 |
+                    S_BOX[(temp >> 16) & 0xff] << 16 |
+                    S_BOX[(temp >> 8) & 0xff] << 8 |
+                    S_BOX[temp & 0xff])
+            # XOR with rcon
+            temp ^= (RCON[(i//4)-1] << 24)
+        w.append(w[i-4] ^ temp)
+    
+    return w
+
+def derive_mix_matrix(round_key_bytes):
+    """
+    Derive a custom MixColumn matrix from the first round subkey.
+    Matrix M' = M XOR (subkey_bytes repeated in rows)
+    """
+    M = [row[:] for row in STANDARD_MIX_MATRIX]
+    
+    for row_idx in range(4):
+        xor_byte = round_key_bytes[row_idx % len(round_key_bytes)]
+        for col_idx in range(4):
+            M[row_idx][col_idx] ^= xor_byte
+    
+    return M
+
+def sub_bytes(state):
+    """SubBytes transformation"""
+    for i in range(16):
+        state[i] = S_BOX[state[i]]
+    return state
+
+def inv_sub_bytes(state):
+    """Inverse SubBytes"""
+    for i in range(16):
+        state[i] = INV_S_BOX[state[i]]
+    return state
+
+def shift_rows(state):
+    """ShiftRows transformation"""
+    # Row 1: shift left by 1
+    state[1], state[5], state[9], state[13] = state[5], state[9], state[13], state[1]
+    # Row 2: shift left by 2
+    state[2], state[6], state[10], state[14] = state[10], state[14], state[2], state[6]
+    # Row 3: shift left by 3
+    state[3], state[7], state[11], state[15] = state[15], state[3], state[7], state[11]
+    return state
+
+def inv_shift_rows(state):
+    """Inverse ShiftRows"""
+    state[1], state[5], state[9], state[13] = state[13], state[1], state[5], state[9]
+    state[2], state[6], state[10], state[14] = state[10], state[14], state[2], state[6]
+    state[3], state[7], state[11], state[15] = state[7], state[11], state[15], state[3]
+    return state
+
+def mix_columns(state, matrix):
+    """MixColumns transformation using given matrix"""
+    result = [0] * 16
+    for col in range(4):
+        for row in range(4):
+            val = 0
+            for i in range(4):
+                val ^= gmul(matrix[row][i], state[i + 4*col])
+            result[row + 4*col] = val
+    return result
+
+def add_round_key(state, round_key):
+    """AddRoundKey transformation"""
+    for i in range(16):
+        state[i] ^= round_key[i]
+    return state
+
+def encrypt_block(plaintext, w, mix_matrix):
+    """Encrypt 16-byte block"""
+    state = list(plaintext)
+    
+    # Initial round key addition
+    rk = []
+    for i in range(4):
+        word = w[i]
+        for j in range(4):
+            rk.append((word >> (24 - 8*j)) & 0xff)
+    state = add_round_key(state, rk)
+    
+    # 9 main rounds
+    for round_num in range(1, 10):
+        state = sub_bytes(state)
+        state = shift_rows(state)
+        state = mix_columns(state, mix_matrix)
+        
+        rk = []
+        for i in range(4):
+            word = w[round_num*4 + i]
+            for j in range(4):
+                rk.append((word >> (24 - 8*j)) & 0xff)
+        state = add_round_key(state, rk)
+    
+    # Final round (no mix columns)
+    state = sub_bytes(state)
+    state = shift_rows(state)
+    
+    rk = []
+    for i in range(4):
+        word = w[40 + i]
+        for j in range(4):
+            rk.append((word >> (24 - 8*j)) & 0xff)
+    state = add_round_key(state, rk)
+    
+    return bytes(state)
+
+def decrypt_block(ciphertext, w, mix_matrix, inv_mix_matrix):
+    """Decrypt 16-byte block"""
+    state = list(ciphertext)
+    
+    # Initial round key addition
+    rk = []
+    for i in range(4):
+        word = w[40 + i]
+        for j in range(4):
+            rk.append((word >> (24 - 8*j)) & 0xff)
+    state = add_round_key(state, rk)
+    
+    # 9 main rounds (reverse)
+    for round_num in range(9, 0, -1):
+        state = inv_shift_rows(state)
+        state = inv_sub_bytes(state)
+        
+        rk = []
+        for i in range(4):
+            word = w[round_num*4 + i]
+            for j in range(4):
+                rk.append((word >> (24 - 8*j)) & 0xff)
+        state = add_round_key(state, rk)
+        state = mix_columns(state, inv_mix_matrix)
+    
+    # Final round
+    state = inv_shift_rows(state)
+    state = inv_sub_bytes(state)
+    
+    rk = []
+    for i in range(4):
+        word = w[i]
+        for j in range(4):
+            rk.append((word >> (24 - 8*j)) & 0xff)
+    state = add_round_key(state, rk)
+    
+    return bytes(state)
+
+def compute_inv_mix_matrix(mix_matrix):
+    """Compute inverse of MixColumn matrix (for decryption)"""
+    if mix_matrix == STANDARD_MIX_MATRIX:
+        return [[0x0e, 0x0b, 0x0d, 0x09],
+                [0x09, 0x0e, 0x0b, 0x0d],
+                [0x0d, 0x09, 0x0e, 0x0b],
+                [0x0b, 0x0d, 0x09, 0x0e]]
+    return matrix_inverse_gf256(mix_matrix)
+
+def encrypt_ecb(plaintext, key, use_derived_matrix=False):
+    """Encrypt plaintext using ECB mode"""
+    key = key[:16] if len(key) >= 16 else key + b'\x00' * (16 - len(key))
+    
+    w = key_expansion(key)
+    
+    # Determine which mix matrix to use
+    if use_derived_matrix:
+        # Derive matrix from first round subkey
+        first_subkey_bytes = []
+        for i in range(4):
+            word = w[i]
+            for j in range(4):
+                first_subkey_bytes.append((word >> (24 - 8*j)) & 0xff)
+        mix_matrix = derive_mix_matrix(first_subkey_bytes[:4])
+        if not is_invertible_gf256(mix_matrix):
+            print("⚠ Warning: derived MixColumn matrix not invertible; using standard matrix")
+            mix_matrix = STANDARD_MIX_MATRIX
+    else:
+        mix_matrix = STANDARD_MIX_MATRIX
+    
+    inv_mix_matrix = compute_inv_mix_matrix(mix_matrix)
+    
+    # PKCS7 padding
+    block_size = 16
+    pad_len = block_size - (len(plaintext) % block_size)
+    plaintext = plaintext + bytes([pad_len] * pad_len)
+    
+    ciphertext = b''
+    for i in range(0, len(plaintext), 16):
+        ct = encrypt_block(plaintext[i:i+16], w, mix_matrix)
+        ciphertext += ct
+    
+    return ciphertext
+
+def decrypt_ecb(ciphertext, key, use_derived_matrix=False):
+    """Decrypt ciphertext using ECB mode"""
+    key = key[:16] if len(key) >= 16 else key + b'\x00' * (16 - len(key))
+    
+    w = key_expansion(key)
+    
+    # Determine which mix matrix to use
+    if use_derived_matrix:
+        first_subkey_bytes = []
+        for i in range(4):
+            word = w[i]
+            for j in range(4):
+                first_subkey_bytes.append((word >> (24 - 8*j)) & 0xff)
+        mix_matrix = derive_mix_matrix(first_subkey_bytes[:4])
+        if not is_invertible_gf256(mix_matrix):
+            print("⚠ Warning: derived MixColumn matrix not invertible; using standard matrix")
+            mix_matrix = STANDARD_MIX_MATRIX
+    else:
+        mix_matrix = STANDARD_MIX_MATRIX
+    
+    inv_mix_matrix = compute_inv_mix_matrix(mix_matrix)
+    
+    plaintext = b''
+    for i in range(0, len(ciphertext), 16):
+        pt = decrypt_block(ciphertext[i:i+16], w, mix_matrix, inv_mix_matrix)
+        plaintext += pt
+    
+    # Remove PKCS7 padding
+    pad_len = plaintext[-1]
+    plaintext = plaintext[:-pad_len]
+    
+    return plaintext
+
+def encrypt(plaintext, key):
+    """Standard AES encryption"""
+    return encrypt_ecb(plaintext, key, use_derived_matrix=False)
+
+def decrypt(ciphertext, key):
+    """Standard AES decryption"""
+    return decrypt_ecb(ciphertext, key, use_derived_matrix=False)
+
+# Test
+if __name__ == '__main__':
+    key = b'1234567890123456'
+    plaintext = b'abcdefghijklmnop'
+    
+    ct = encrypt(plaintext, key)
+    print("Ciphertext:", ct.hex())
+    
+    pt = decrypt(ct, key)
+    print("Decrypted: ", pt)
+    print("Match:     ", pt == plaintext)
